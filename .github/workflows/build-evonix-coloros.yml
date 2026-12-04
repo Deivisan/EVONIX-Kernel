@@ -41,7 +41,7 @@ jobs:
           mkdir -p evonix-workspace
           cd evonix-workspace
           repo init -u https://android.googlesource.com/kernel/manifest -b common-android15-6.6-lts --depth=1
-          repo sync -c -j4 --depth=1
+          repo sync -c -j4
 
       - name: Fetch EVONIX ColorOS source into common
         run: |
