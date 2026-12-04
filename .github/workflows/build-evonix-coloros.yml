@@ -1,0 +1,78 @@
+name: EVONIX Kernel ColorOS CI
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build EVONIX V4.6.1 ColorOS Kernel (rodin)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost 2>/dev/null || true
+          df -h
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex git gnupg gperf \
+            libelf-dev libncurses-dev libssl-dev lz4 python3 rsync unzip zip \
+            zlib1g-dev libarchive-tools
+          git config --global user.name "evonix-ci"
+          git config --global user.email "evonix-ci@local"
+
+      - name: Install repo tool
+        run: |
+          mkdir -p ~/bin
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          chmod +x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
+
+      - name: Init Kleaf workspace (repo sync)
+        run: |
+          mkdir -p evonix-workspace
+          cd evonix-workspace
+          repo init -u https://android.googlesource.com/kernel/manifest -b common-android15-6.6-lts --depth=1
+          repo sync -c -j4 --depth=1
+
+      - name: Fetch EVONIX ColorOS source into common
+        run: |
+          cd evonix-workspace/common
+          git remote add fork https://github.com/Deivisan/EVONIX-Kernel.git
+          git fetch --depth=1 fork coloros/ksu-susfs
+          git switch -c evonix-coloros-ksu --track fork/coloros/ksu-susfs
+          git submodule update --init --depth 1 KernelSU-Next
+
+      - name: Setup Clang r614150
+        run: |
+          cd evonix-workspace/common
+          bash setup-clang23.sh
+
+      - name: Build kernel (Kleaf)
+        run: |
+          cd evonix-workspace/common
+          EVONIX_JOBS=4 bash build-evonix.sh "$GITHUB_WORKSPACE/evonix-workspace/out/evonix-v4.6.1"
+
+      - name: Checksum + summary
+        run: |
+          cd evonix-workspace/out/evonix-v4.6.1
+          sha256sum Image vmlinux > SHA256SUMS
+          ls -lh
+          echo "### EVONIX V4.6.1 ColorOS build OK" >> $GITHUB_STEP_SUMMARY
+          echo "- Branch: \`coloros/ksu-susfs\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Image SHA256: \`$(sha256sum Image | cut -d' ' -f1)\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload Image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: evonix-v4.6.1-coloros-ksu-rodin
+          path: evonix-workspace/out/evonix-v4.6.1/
+          retention-days: 30
